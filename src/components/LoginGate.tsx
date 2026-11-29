@@ -1,25 +1,13 @@
 import React, { useState } from 'react';
-import { ShieldCheck, ArrowRight, GraduationCap, ExternalLink, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ArrowRight, GraduationCap } from 'lucide-react';
 import { SCHOOL_ADDRESS, SCHOOL_CODE, SCHOOL_NAME } from '../types';
-
-export interface LoginErrorDetails {
-  code: string;
-  message: string;
-  isPopupIssue: boolean;
-  isDomainIssue: boolean;
-}
 
 interface LoginGateProps {
   onLogin: () => Promise<void>;
-  onLoginRedirect: () => Promise<void>;
-  errorDetails: LoginErrorDetails | null;
+  errorMessage: string | null;
 }
 
-export const LoginGate: React.FC<LoginGateProps> = ({
-  onLogin,
-  onLoginRedirect,
-  errorDetails,
-}) => {
+export const LoginGate: React.FC<LoginGateProps> = ({ onLogin, errorMessage }) => {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -31,17 +19,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       setIsLoggingIn(false);
     }
   };
-
-  const handleRedirectSignIn = async () => {
-    setIsLoggingIn(true);
-    try {
-      await onLoginRedirect();
-    } finally {
-      setIsLoggingIn(false);
-    }
-  };
-
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] flex flex-col lg:flex-row">
@@ -107,7 +84,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({
       {/* Right Sign-In Card */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8 sm:p-10">
-          <div className="mb-7">
+          <div className="mb-8">
             <p className="text-xs font-semibold text-[#A88218] mb-2">
               Autentikasi Gerbang Tunggal
             </p>
@@ -119,36 +96,9 @@ export const LoginGate: React.FC<LoginGateProps> = ({
             </p>
           </div>
 
-          {errorDetails && (
-            <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-3">
-              <p className="font-semibold text-red-900">
-                Kendala Login Google ({errorDetails.code})
-              </p>
-              <p className="leading-relaxed">{errorDetails.message}</p>
-              {errorDetails.isPopupIssue && (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleRedirectSignIn}
-                    disabled={isLoggingIn}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-300 text-red-900 font-semibold rounded-md hover:bg-red-100/60 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Coba Mode Redirect
-                  </button>
-                  {currentUrl && (
-                    <a
-                      href={currentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F2342] text-white font-semibold rounded-md hover:bg-[#1B365D]"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Buka di Tab Baru
-                    </a>
-                  )}
-                </div>
-              )}
+          {errorMessage && (
+            <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
+              {errorMessage}
             </div>
           )}
 

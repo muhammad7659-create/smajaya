@@ -15,10 +15,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import {
-  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -34,8 +32,6 @@ import {
 import {
   auth,
   db,
-  ensureAuthPersistence,
-  formatFirebaseAuthError,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -53,7 +49,7 @@ import {
   type StudentDocument,
   type UserRole,
 } from './types';
-import { LoginGate, type LoginErrorDetails } from './components/LoginGate';
+import { LoginGate } from './components/LoginGate';
 import { HomeDashboard } from './components/HomeDashboard';
 import { StudentsModule } from './components/StudentsModule';
 import { HomeroomTeachersModule } from './components/HomeroomTeachersModule';
@@ -69,12 +65,11 @@ interface ToastState {
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [loginError, setLoginError] = useState<LoginErrorDetails | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   const [userRole, setUserRole] = useState<UserRole>('user');
   const [assignedClass, setAssignedClass] = useState<string | undefined>(undefined);
   const [roleResolved, setRoleResolved] = useState(false);
-  const [roleError, setRoleError] = useState<string | null>(null);
 
   const [activeNav, setActiveNav] = useState<NavSection>('beranda');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -99,12 +94,8 @@ export default function App() {
     []
   );
 
-  // 1. Auth state listener & redirect result check (Persists automatically after first sign-in)
+  // 1. Auth state listener (Persists automatically after first sign-in)
   useEffect(() => {
-    void getRedirectResult(auth).catch((err) => {
-      setLoginError(formatFirebaseAuthError(err));
-    });
-
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -112,7 +103,6 @@ export default function App() {
         setUserRole('user');
         setAssignedClass(undefined);
         setRoleResolved(false);
-        setRoleError(null);
         setAnnouncements([]);
         setHomeroomTeachers([]);
         setStudents([]);
@@ -126,16 +116,7 @@ export default function App() {
   // 2. Role resolution (Admin vs Wali Kelas vs Authenticated Teacher/User)
   useEffect(() => {
     if (!authReady || !user) return;
-    setRoleError(null);
     const email = (user.email || '').toLowerCase();
-
-    if (!user.emailVerified) {
-      setRoleError(
-        `Email akun Google (${user.email || '-'}) belum berstatus terverifikasi.`
-      );
-      setRoleResolved(true);
-      return;
-    }
 
     if (email === ADMIN_EMAIL) {
       setUserRole('admin');
@@ -168,9 +149,11 @@ export default function App() {
             setUserRole('wali_kelas');
             setAssignedClass(String(data.assignedClass));
           } catch (err) {
-            console.error('waliAccess sync failed:', err);
-            setUserRole('user');
-            setAssignedClass(undefined);
+            handleFirestoreError(
+              err,
+              OperationType.WRITE,
+              `waliAccess/${user.uid}`
+            );
           }
         } else {
           setUserRole('user');
@@ -179,10 +162,7 @@ export default function App() {
         setRoleResolved(true);
       },
       (error) => {
-        console.error('Role resolution error:', error);
-        setUserRole('user');
-        setAssignedClass(undefined);
-        setRoleResolved(true);
+        handleFirestoreError(error, OperationType.LIST, 'homeroomTeachers');
       }
     );
 
@@ -191,7 +171,7 @@ export default function App() {
 
   // 3. Real-time Announcements subscription
   useEffect(() => {
-    if (!authReady || !user || !roleResolved || roleError) return;
+    if (!authReady || !user || !roleResolved) return;
     const ref =
       userRole === 'admin'
         ? collection(db, 'announcements')
@@ -219,11 +199,11 @@ export default function App() {
     );
 
     return () => unsub();
-  }, [authReady, user, roleResolved, roleError, userRole]);
+  }, [authReady, user, roleResolved, userRole]);
 
   // 4. Real-time Homeroom Teachers subscription (Admin only)
   useEffect(() => {
-    if (!authReady || !user || !roleResolved || roleError || userRole !== 'admin') return;
+    if (!authReady || !user || !roleResolved || userRole !== 'admin') return;
     const unsub = onSnapshot(
       collection(db, 'homeroomTeachers'),
       (snap) => {
@@ -239,7 +219,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [authReady, user, roleResolved, roleError, userRole]);
+  }, [authReady, user, roleResolved, userRole]);
 
   // 5. Real-time Students & StudentDocuments subscription (Admin & Wali Kelas)
   useEffect(() => {
@@ -247,7 +227,6 @@ export default function App() {
       !authReady ||
       !user ||
       !roleResolved ||
-      roleError ||
       (userRole !== 'admin' && userRole !== 'wali_kelas')
     ) {
       setStudents([]);
@@ -301,11 +280,11 @@ export default function App() {
       unsubStudents();
       unsubDocs();
     };
-  }, [authReady, user, roleResolved, roleError, userRole]);
+  }, [authReady, user, roleResolved, userRole]);
 
   // 6. Real-time Attendances subscription
   useEffect(() => {
-    if (!authReady || !user || !roleResolved || roleError) return;
+    if (!authReady || !user || !roleResolved) return;
 
     if (userRole === 'admin') {
       const unsub = onSnapshot(
@@ -373,25 +352,18 @@ export default function App() {
       unsubOwn();
       unsubMurid();
     };
-  }, [authReady, user, roleResolved, roleError, userRole]);
+  }, [authReady, user, roleResolved, userRole]);
 
   const handleLogin = async () => {
     setLoginError(null);
     try {
-      await ensureAuthPersistence();
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      setLoginError(formatFirebaseAuthError(error));
-    }
-  };
-
-  const handleLoginRedirect = async () => {
-    setLoginError(null);
-    try {
-      await ensureAuthPersistence();
-      await signInWithRedirect(auth, googleProvider);
-    } catch (error) {
-      setLoginError(formatFirebaseAuthError(error));
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'Gagal masuk dengan akun Google. Coba kembali.';
+      setLoginError(msg);
     }
   };
 
@@ -414,13 +386,7 @@ export default function App() {
   }
 
   if (!user) {
-    return (
-      <LoginGate
-        onLogin={handleLogin}
-        onLoginRedirect={handleLoginRedirect}
-        errorDetails={loginError}
-      />
-    );
+    return <LoginGate onLogin={handleLogin} errorMessage={loginError} />;
   }
 
   if (!roleResolved) {
@@ -431,26 +397,6 @@ export default function App() {
           <p className="text-sm font-medium text-[#0F2342]">
             Menyiapkan hak akses akun...
           </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (roleError) {
-    return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 space-y-4">
-          <h2 className="text-lg font-bold text-[#0F2342]">
-            Verifikasi Akun Diperlukan
-          </h2>
-          <p className="text-sm text-slate-600 leading-relaxed">{roleError}</p>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="px-4 py-2.5 bg-[#0F2342] hover:bg-[#1B365D] text-white text-xs font-semibold rounded-lg cursor-pointer"
-          >
-            Keluar dan Gunakan Akun Google Lain
-          </button>
         </div>
       </div>
     );
